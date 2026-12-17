@@ -1,16 +1,19 @@
+/dist/
 backend/build/
+/backend/build-*/
 backend/hsedd
+backend/hsedd-*
 backend/hsed
 *.o
 *.obj
 
-tui/hsed
-tui/hsed-static
+/tui/hsed
+/tui/hsed-static
 /tui/*.test
 /tui/*.prof
 
-
 packaging/hsed_*_amd64/
+packaging/hsed_*_arm64/
 packaging/*.deb
 packaging/*.buildinfo
 packaging/*.changes

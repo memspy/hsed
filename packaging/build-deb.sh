@@ -1,70 +1,56 @@
 #!/bin/sh
 set -eu
 
-VERSION=1.1.1
 PKG=hsed
-ARCH="${1:-amd64}"
+ARCH="${1:-}"
 
 case "$ARCH" in
-    amd64) CC=gcc; GOARCH=amd64 ;;
-    arm64) CC=aarch64-linux-gnu-gcc; GOARCH=arm64 ;;
+    amd64|arm64) ;;
     *)
         echo "usage: $0 [amd64|arm64]" >&2
         exit 2
         ;;
 esac
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
-PKGROOT="$HERE/${PKG}_${VERSION}_${ARCH}"
-
-echo "==> Building hsedd (C daemon, $ARCH via $CC)"
-make -C "$ROOT/backend" clean
-make -C "$ROOT/backend" CC="$CC"
-
-echo "==> Building hsed (Go TUI, $ARCH, static binary)"
-( cd "$ROOT/tui" && GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 go build -ldflags="-s -w" -o hsed . )
-
-echo "==> Assembling package tree"
-rm -rf "$PKGROOT"
-mkdir -p "$PKGROOT/DEBIAN" \
-         "$PKGROOT/usr/sbin" \
-         "$PKGROOT/usr/bin" \
-         "$PKGROOT/usr/share/doc/hsed" \
-         "$PKGROOT/lib/systemd/system"
-
-install -m755 "$ROOT/backend/hsedd" "$PKGROOT/usr/sbin/hsedd"
-install -m755 "$ROOT/tui/hsed" "$PKGROOT/usr/bin/hsed"
-install -m644 "$ROOT/backend/systemd/hsed.service" "$PKGROOT/lib/systemd/system/hsed.service"
-install -m644 "$ROOT/README.md" "$PKGROOT/usr/share/doc/hsed/README.md"
-
-
+HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+ROOT="$(CDPATH= cd -- "$HERE/.." && pwd)"
 STATIC="$HERE/pkg-static"
-if [ ! -f "$STATIC/DEBIAN/control" ]; then
-    echo "error: $STATIC/DEBIAN/control is missing — packaging/pkg-static/" >&2
-    echo "       should be checked into version control; restore it before" >&2
-    echo "       running this script." >&2
+CONTROL="$STATIC/DEBIAN/control"
+
+if [ ! -f "$CONTROL" ]; then
+    echo "error: package control file not found: $CONTROL" >&2
     exit 1
 fi
-cp "$STATIC/DEBIAN/control" "$PKGROOT/DEBIAN/control"
-cp "$STATIC/DEBIAN/postinst" "$PKGROOT/DEBIAN/postinst"
-cp "$STATIC/DEBIAN/postrm" "$PKGROOT/DEBIAN/postrm"
-chmod 755 "$PKGROOT/DEBIAN/postinst" "$PKGROOT/DEBIAN/postrm"
-chmod 644 "$PKGROOT/DEBIAN/control"
 
+for required in \
+    "$STATIC/DEBIAN/postinst" \
+    "$STATIC/DEBIAN/postrm" \
+    "$ROOT/backend/systemd/hsed.service" \
+    "$ROOT/README.md"
+do
+    if [ ! -f "$required" ]; then
+        echo "error: required packaging input not found: $required" >&2
+        exit 1
+    fi
+done
 
-sed -i "s/^Architecture:.*/Architecture: $ARCH/" "$PKGROOT/DEBIAN/control"
-
-SIZE_KB=$(du -sk --exclude=DEBIAN "$PKGROOT" | cut -f1)
-if grep -q '^Installed-Size:' "$PKGROOT/DEBIAN/control"; then
-    sed -i "s/^Installed-Size:.*/Installed-Size: $SIZE_KB/" "$PKGROOT/DEBIAN/control"
-else
-    sed -i "/^Priority:/a Installed-Size: $SIZE_KB" "$PKGROOT/DEBIAN/control"
+VERSION="$(awk '$1 == "Version:" { print $2; exit }' "$CONTROL")"
+if [ -z "$VERSION" ]; then
+    echo "error: could not read Version from $CONTROL" >&2
+    exit 1
 fi
 
-echo "==> Building .deb"
-rm -f "$HERE/${PKG}_${VERSION}_${ARCH}.deb"
-dpkg-deb --build --root-owner-group "$PKGROOT" "$HERE/${PKG}_${VERSION}_${ARCH}.deb"
+if ! command -v dpkg-deb >/dev/null 2>&1; then
+    echo "error: dpkg-deb is required (install dpkg-dev)" >&2
+    exit 1
+fi
 
-echo "==> Done: $HERE/${PKG}_${VERSION}_${ARCH}.deb"
-dpkg-deb --info "$HERE/${PKG}_${VERSION}_${ARCH}.deb"
+GO="${GO:-go}"
+DIST_DIR="${DIST_DIR:-$ROOT/dist}"
+PKGROOT="$HERE/${PKG}_${VERSION}_${ARCH}"
+DEB="$HERE/${PKG}_${VERSION}_${ARCH}.deb"
+
+
+if [ -n "${BACKEND_CC:-}" ]; then
+    make -C "$ROOT" build \
+        ARCH="$ARCH" GO="$GO" BACKEND_CC="$BACKEND_CC" DIST_DIR="$DIST_DIR"
