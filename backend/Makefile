@@ -1,6 +1,3 @@
-
-    
-  
 CC      ?= gcc
 CFLAGS  ?= -Wall -Wextra -Werror -O2 -D_GNU_SOURCE -std=gnu11
 CPPFLAGS ?=

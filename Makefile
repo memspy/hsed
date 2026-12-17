@@ -54,3 +54,79 @@ $(HSED): FORCE | check-arch check-platform check-go
 	cd "$(ROOT)/tui" && \
 		GOOS=linux GOARCH="$(GOARCH)" CGO_ENABLED=0 \
 		"$(GO)" build -trimpath -buildvcs=false -ldflags='-s -w' -o "$@" .
+
+
+$(HSEDD): FORCE | check-arch check-platform check-backend-tools
+	@mkdir -p "$(ARCH_DIST_DIR)"
+	$(MAKE) -C "$(ROOT)/backend" \
+		CC="$(BACKEND_CC)" \
+		BUILD_DIR="$(BACKEND_BUILD_DIR)" \
+		BIN="$@" all
+
+FORCE:
+
+check-arch:
+	@case "$(ARCH)" in \
+		amd64|arm64) ;; \
+		*) echo "error: unsupported or unspecified ARCH='$(ARCH)'; use ARCH=amd64 or ARCH=arm64" >&2; exit 1 ;; \
+	esac
+
+check-platform:
+	@test "$(HOST_OS)" = Linux || { \
+		echo "error: Linux host required to build hsed binaries and Debian packages" >&2; \
+		exit 1; \
+	}
+
+check-go:
+	@command -v "$(GO)" >/dev/null 2>&1 || { \
+		echo "error: Go is required (tui/go.mod requires Go 1.24.4+)" >&2; \
+		exit 1; \
+	}
+	@"$(GO)" version >/dev/null
+
+check-backend-tools:
+	@command -v "$(BACKEND_CC)" >/dev/null 2>&1 || { \
+		echo "error: C compiler '$(BACKEND_CC)' not found for ARCH=$(ARCH)" >&2; \
+		exit 1; \
+	}
+
+check-dpkg-deb:
+	@command -v dpkg-deb >/dev/null 2>&1 || { \
+		echo "error: dpkg-deb is required (install dpkg-dev)" >&2; \
+		exit 1; \
+	}
+
+deb: check-arch check-platform check-go check-backend-tools check-dpkg-deb
+	GO="$(GO)" BACKEND_CC="$(BACKEND_CC)" DIST_DIR="$(DIST_DIR)" \
+		sh "$(ROOT)/packaging/build-deb.sh" "$(ARCH)"
+
+package: deb
+
+test: check-go
+	cd "$(ROOT)/tui" && "$(GO)" test ./...
+
+clean:
+	rm -rf "$(DIST_DIR)" \
+		"$(ROOT)/backend/build" \
+		"$(ROOT)/backend"/build-* \
+		"$(ROOT)/backend/hsedd" \
+		"$(ROOT)/backend"/hsedd-* \
+		"$(ROOT)/tui/hsed" \
+		"$(ROOT)/tui/hsed-static" \
+		"$(ROOT)/tui"/*.test \
+		"$(ROOT)/tui"/*.prof \
+		"$(ROOT)/packaging"/hsed_*_amd64 \
+		"$(ROOT)/packaging"/hsed_*_arm64
+	rm -f "$(ROOT)/packaging"/hsed_*_amd64.deb \
+		"$(ROOT)/packaging"/hsed_*_arm64.deb
+
+help:
+	@echo 'Targets:'
+	@echo '  make                         Build hsed + hsedd for the host architecture'
+	@echo '  make build ARCH=amd64        Build Linux amd64 binaries into dist/amd64/'
+	@echo '  make build ARCH=arm64        Build Linux arm64 binaries into dist/arm64/'
+	@echo '  make deb [ARCH=...]          Build a Debian package for the selected architecture'
+	@echo '  make test                    Run Go tests'
+	@echo '  make clean                   Remove generated build artifacts'
+	@echo ''
+	@echo 'Cross-build requires x86_64-linux-gnu-gcc or aarch64-linux-gnu-gcc.'
